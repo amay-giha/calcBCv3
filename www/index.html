@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+  <title>Компенсация комиссии</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #0f1217;
+      color: #f1f5f9;
+      margin: 0;
+      padding: 16px;
+    }
+    .card {
+      max-width: 440px;
+      margin: 0 auto;
+      background: #181d26;
+      border: 1px solid #262e3d;
+      border-radius: 16px;
+      padding: 18px;
+    }
+    h2 { margin: 0 0 14px; font-size: 19px; }
+    label { display: block; font-size: 13px; color: #94a3b8; margin-top: 14px; }
+    input {
+      width: 100%;
+      margin-top: 6px;
+      padding: 12px 14px;
+      border-radius: 10px;
+      border: 1px solid #2e3748;
+      background: #0f1217;
+      color: #fff;
+      font-size: 18px;
+    }
+    .presets {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 6px;
+      margin-top: 8px;
+    }
+    .presets button, .mode-btn {
+      background: #232a38;
+      color: #cbd5e1;
+      border: 1px solid #323c50;
+      border-radius: 8px;
+      padding: 9px 4px;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .presets button:active, .presets button.active, .mode-btn.active {
+      background: #2563eb;
+      border-color: #3b82f6;
+      color: #fff;
+    }
+    .modes { display: flex; gap: 6px; margin-top: 8px; }
+    .modes .mode-btn { flex: 1; text-align: center; padding: 8px 10px; }
+    .result-box {
+      margin-top: 18px;
+      padding: 16px;
+      border-radius: 12px;
+      background: #11161f;
+      border: 1px solid #283244;
+    }
+    .big-label { font-size: 12px; color: #94a3b8; text-transform: uppercase; letter-spacing: .04em; }
+    .big-num { font-size: 30px; font-weight: 700; color: #38bdf8; margin: 4px 0 12px; }
+    .row { display: flex; justify-content: space-between; font-size: 14px; padding: 5px 0; border-top: 1px solid #1e2634; color: #cbd5e1; }
+    .copy-btn {
+      width: 100%;
+      margin-top: 14px;
+      padding: 13px;
+      border: none;
+      border-radius: 10px;
+      background: #2563eb;
+      color: #fff;
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .err { color: #f87171; font-size: 13px; margin-top: 10px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2>Сколько перевести с учётом комиссии</h2>
+
+    <label>Сумма, которая должна дойти (S)</label>
+    <input id="s" type="number" inputmode="decimal" step="any" value="10000" />
+
+    <label>Комиссия (%)</label>
+    <input id="p" type="number" inputmode="decimal" step="any" value="5" />
+    <div class="presets">
+      <button type="button" data-p="1">1%</button>
+      <button type="button" data-p="2">2%</button>
+      <button type="button" data-p="5">5%</button>
+      <button type="button" data-p="7">7%</button>
+      <button type="button" data-p="9">9%</button>
+      <button type="button" data-p="10">10%</button>
+      <button type="button" data-p="13">13%</button>
+      <button type="button" data-p="18">18%</button>
+      <button type="button" data-p="20">20%</button>
+      <button type="button" data-p="22">22%</button>
+    </div>
+
+    <label>Округление итога вверх</label>
+    <div class="modes">
+      <button type="button" class="mode-btn active" data-round="cents">До копеек (0.01)</button>
+      <button type="button" class="mode-btn" data-round="ceil1">До целого рубля ↑</button>
+    </div>
+
+    <div id="err" class="err"></div>
+
+    <div class="result-box" id="box">
+      <div class="big-label">К оплате всего (X)</div>
+      <div class="big-num" id="total">10 526.32</div>
+      <div class="row"><span>Сверху на комиссию (X − S):</span><b id="fee">526.32</b></div>
+      <div class="row"><span>Дойдёт после вычета %:</span><b id="check">10 000.00</b></div>
+      <button type="button" class="copy-btn" id="copyBtn">Скопировать сумму к оплате</button>
+    </div>
+  </div>
+
+  <script>
+    const sEl = document.getElementById('s');
+    const pEl = document.getElementById('p');
+    const errEl = document.getElementById('err');
+    const totalEl = document.getElementById('total');
+    const feeEl = document.getElementById('fee');
+    const checkEl = document.getElementById('check');
+    const copyBtn = document.getElementById('copyBtn');
+    const presetBtns = document.querySelectorAll('.presets button');
+
+    let roundMode = 'cents';
+    let rawTotalForCopy = '10526.32';
+
+    function fmt(n) {
+      return n.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
+    function syncPresetHighlight() {
+      const current = pEl.value.trim();
+      presetBtns.forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.p === current);
+      });
+    }
+
+    function calc() {
+      syncPresetHighlight();
+      const s = parseFloat(sEl.value);
+      const p = parseFloat(pEl.value);
+      errEl.textContent = '';
+
+      if (!Number.isFinite(s) || !Number.isFinite(p)) return;
+      if (p >= 100 || p < 0) {
+        errEl.textContent = 'Укажи процент от 0 до 99.99%.';
+        return;
+      }
+
+      const exactX = s / (1 - p / 100);
+      const x = roundMode === 'ceil1'
+        ? Math.ceil(exactX)
+        : Math.ceil(exactX * 100) / 100;
+
+      const fee = x - s;
+      const delivered = x * (1 - p / 100);
+
+      rawTotalForCopy = roundMode === 'ceil1' ? String(x) : x.toFixed(2);
+      totalEl.textContent = fmt(x);
+      feeEl.textContent = fmt(fee);
+      checkEl.textContent = fmt(delivered);
+    }
+
+    presetBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        pEl.value = btn.dataset.p;
+        calc();
+      });
+    });
+
+    document.querySelectorAll('.mode-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        roundMode = btn.dataset.round;
+        calc();
+      });
+    });
+
+    copyBtn.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(rawTotalForCopy);
+        copyBtn.textContent = 'Скопировано: ' + rawTotalForCopy;
+        setTimeout(() => copyBtn.textContent = 'Скопировать сумму к оплате', 1500);
+      } catch {
+        copyBtn.textContent = rawTotalForCopy;
+      }
+    });
+
+    sEl.addEventListener('input', calc);
+    pEl.addEventListener('input', calc);
+    calc();
+  </script>
+</body>
+</html>
